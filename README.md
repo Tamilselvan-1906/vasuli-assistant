@@ -84,6 +84,22 @@ py tests/smoke_test.py
 ```
 Starts the server on a temp DB, then verifies: health, demo login, dashboard, create client/invoice, UPI link generation, Day-1/3/7 reminder run + log, record payment, reports, CSV export.
 
+## ☁️ Deploy online (permanent URL, free)
+
+One-click via Render (connects to this GitHub repo, uses `render.yaml`):
+
+**https://render.com/deploy?repo=https://github.com/Tamilselvan-1906/vasuli-assistant**
+
+Steps: sign up at render.com with GitHub → open the link above → service name
+`vasuli-assistant` → **Create Web Service**. You get a permanent
+`https://vasuli-assistant-xxxx.onrender.com` URL.
+
+- Free tier spins down when idle (first hit wakes it in ~30–60s) and the
+  SQLite file is ephemeral — demo data re-seeds, real signups don't persist
+  across redeploys. For production: upgrade the Render plan ($7/mo) and/or
+  move to Postgres/Turso, set `WHATSAPP_MODE`, and add your custom domain.
+- Any Docker/VPS host works too: `python app.py` with `PORT` + `HOST=0.0.0.0`.
+
 ## 🤝 Contributing
 
 Contributors welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for setup (zero

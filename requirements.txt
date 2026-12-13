@@ -1,0 +1,2 @@
+# Vasuli Assistant intentionally has zero third-party dependencies.
+# Everything runs on the Python 3 standard library (http.server + sqlite3).

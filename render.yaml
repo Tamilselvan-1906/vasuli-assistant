@@ -1,0 +1,22 @@
+# Render Blueprint - one-click deploy of Vasuli Assistant
+# Free tier: spins down after inactivity (wakes in ~30-60s), SQLite file is
+# ephemeral (demo data re-seeds). Upgrade the service plan ($7/mo) for
+# always-on + persistent disk in production.
+services:
+  - type: web
+    name: vasuli-assistant
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: PYTHON_VERSION
+        value: 3.13.0
+      - key: WHATSAPP_MODE
+        value: mock

@@ -29,6 +29,8 @@ Open http://127.0.0.1:5000 → click **View Demo** (`demo@vasuli.in` / `demo123`
 
 ## How it works
 
+![Vasuli Assistant dashboard - top overdue invoices](docs/dashboard-demo.jpg)
+
 | Step | What happens |
 |---|---|
 | 1. Invoice | Add client + amount + due date. UPI link (`upi://pay?pa=...&am=...`) and QR are generated automatically from your UPI ID (GPay/PhonePe/Paytm). Or paste a Razorpay payment link. |

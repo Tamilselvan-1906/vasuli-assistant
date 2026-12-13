@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vasuli Assistant — MSME Payment Recovery</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  body{font-family:Inter,system-ui,sans-serif;background:#f6f7f4}
+  .card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .btn{display:inline-flex;align-items:center;gap:6px;border-radius:10px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid transparent}
+  .btn-g{background:#059669;color:#fff}.btn-g:hover{background:#047857}
+  .btn-o{background:#fff;border-color:#d1d5db;color:#374151}.btn-o:hover{background:#f9fafb}
+  .btn-w{background:#25D366;color:#fff}.btn-w:hover{background:#1da851}
+  .btn-r{background:#fff;border-color:#fecaca;color:#b91c1c}
+  .inp{width:100%;border:1px solid #d1d5db;border-radius:10px;padding:9px 12px;font-size:14px;background:#fff}
+  .inp:focus{outline:2px solid #059669;border-color:transparent}
+  .lbl{font-size:12px;font-weight:600;color:#6b7280;margin-bottom:4px;display:block}
+  .tabbtn{padding:8px 14px;border-radius:10px;font-size:13px;font-weight:600;color:#d1fae5;cursor:pointer;white-space:nowrap}
+  .tabbtn.active{background:#fff;color:#065f46}
+  .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}
+  .b-overdue{background:#fee2e2;color:#991b1b}.b-pending{background:#fef3c7;color:#92400e}
+  .b-partial{background:#dbeafe;color:#1e40af}.b-paid{background:#dcfce7;color:#166534}
+  .b-stage{background:#ede9fe;color:#5b21b6}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#6b7280;text-align:left;padding:10px}
+  td{font-size:13px;padding:10px;border-top:1px solid #f3f4f6;vertical-align:top}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(80px);transition:.3s;z-index:99}
+  #toast.show{transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<!-- ============ AUTH ============ -->
+<div id="authView" class="min-h-screen flex items-center justify-center p-4" style="background:linear-gradient(135deg,#064e3b,#059669)">
+  <div class="w-full max-w-md">
+    <div class="text-center text-white mb-5">
+      <div class="text-5xl mb-2">💰</div>
+      <h1 class="text-3xl font-extrabold">Vasuli Assistant</h1>
+      <p class="text-emerald-100 mt-1 text-sm">Bill sent, client doesn't pay? <b>System asks, you don't feel shy.</b><br>Invoice → WhatsApp reminder (Day 1·3·7) → UPI link → Report who paid.</p>
+    </div>
+    <div class="card p-6">
+      <div class="flex gap-2 mb-4">
+        <button id="tabLogin" class="btn btn-g flex-1 justify-center" onclick="authMode('login')">Login</button>
+        <button id="tabReg" class="btn btn-o flex-1 justify-center" onclick="authMode('register')">New Business</button>
+      </div>
+      <div id="regFields" class="hidden space-y-3 mb-3">
+        <div><label class="lbl">Business name *</label><input id="aBiz" class="inp" placeholder="e.g. Sri Lakshmi Traders"></div>
+        <div><label class="lbl">Your name</label><input id="aOwner" class="inp" placeholder="Owner name"></div>
+        <div><label class="lbl">UPI ID (for payment links)</label><input id="aUpi" class="inp" placeholder="yourshop@okhdfcbank"></div>
+      </div>
+      <div class="space-y-3">
+        <div><label class="lbl">Email</label><input id="aEmail" type="email" class="inp" placeholder="you@business.in"></div>
+        <div><label class="lbl">Password</label><input id="aPass" type="password" class="inp" placeholder="••••••••"></div>
+      </div>
+      <p id="authErr" class="text-red-600 text-sm mt-2 hidden"></p>
+      <button class="btn btn-g w-full justify-center mt-4 !py-3" onclick="doAuth()">Continue →</button>
+      <button class="btn btn-o w-full justify-center mt-2" onclick="demoLogin()">▶ View Demo (demo@vasuli.in)</button>
+      <p class="text-center text-xs text-gray-400 mt-3">₹999–₹1,499/month · Recovers one bill = pays for the year</p>
+    </div>
+  </div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="appView" class="hidden">
+  <header class="sticky top-0 z-40" style="background:#064e3b">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="text-white">
+        <div class="font-extrabold text-lg leading-none">💰 Vasuli Assistant</div>
+        <div id="bizName" class="text-xs text-emerald-200 mt-1"></div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="modeBadge" class="badge bg-amber-300 text-amber-900 hidden sm:inline"></span>
+        <button class="btn btn-o !py-1.5" onclick="logout()">Logout</button>
+      </div>
+    </div>
+    <nav class="max-w-6xl mx-auto px-4 pb-3 flex gap-1 overflow-x-auto">
+      <button class="tabbtn active" data-tab="dash" onclick="showTab('dash')">📊 Dashboard</button>
+      <button class="tabbtn" data-tab="inv" onclick="showTab('inv')">🧾 Invoices</button>
+      <button class="tabbtn" data-tab="clients" onclick="showTab('clients')">🤝 Clients</button>
+      <button class="tabbtn" data-tab="rem" onclick="showTab('rem')">💬 Reminders</button>
+      <button class="tabbtn" data-tab="rep" onclick="showTab('rep')">📋 Reports</button>
+      <button class="tabbtn" data-tab="set" onclick="showTab('set')">⚙️ Settings &amp; Pricing</button>
+    </nav>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- DASHBOARD -->
+    <section id="tab-dash">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div><h2 class="text-xl font-bold text-gray-900">Payment Dashboard</h2><p class="text-sm text-gray-500">Owner sharmaata hai — system nahi. Reminders auto jaate hain.</p></div>
+        <button class="btn btn-w" onclick="runReminders(this)">💬 Run Today's Reminders (Day 1·3·7·14)</button>
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="kpiCards"></div>
+      <div class="grid lg:grid-cols-2 gap-4 mt-4">
+        <div class="card p-4"><h3 class="font-bold text-sm mb-2">Outstanding by age (aging)</h3><div style="height:240px"><canvas id="agingChart"></canvas></div></div>
+        <div class="card p-4"><h3 class="font-bold text-sm mb-2">Collected vs Outstanding</h3><div style="height:240px"><canvas id="moneyChart"></canvas></div></div>
+      </div>
+      <div class="grid lg:grid-cols-2 gap-4 mt-4">
+        <div class="card p-4"><h3 class="font-bold text-sm mb-3">🚨 Top overdue — paisa atka hua hai</h3><div id="topOverdue"></div></div>
+        <div class="card p-4"><h3 class="font-bold text-sm mb-3">Recent activity</h3><div id="recentActivity" class="space-y-2 text-sm"></div></div>
+      </div>
+    </section>
+
+    <!-- INVOICES -->
+    <section id="tab-inv" class="hidden">
+      <h2 class="text-xl font-bold mb-3">Invoices</h2>
+      <div class="card p-4 mb-4">
+        <h3 class="font-bold text-sm mb-3">➕ New invoice — UPI link auto banega</h3>
+        <form id="invForm" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3" onsubmit="createInvoice(event)">
+          <div><label class="lbl">Client *</label><select id="invClient" class="inp" required></select></div>
+          <div><label class="lbl">Invoice No</label><input id="invNo" class="inp" placeholder="INV-1052"></div>
+          <div><label class="lbl">Amount (₹) *</label><input id="invAmt" type="number" min="1" step="1" class="inp" placeholder="50000" required></div>
+          <div><label class="lbl">Due date *</label><input id="invDue" type="date" class="inp" required></div>
+          <div><label class="lbl">Issue date</label><input id="invIssue" type="date" class="inp"></div>
+          <div><label class="lbl">Razorpay link (optional)</label><input id="invRzp" class="inp" placeholder="https://rzp.io/..."></div>
+          <div class="sm:col-span-2"><label class="lbl">Notes</label><input id="invNotes" class="inp" placeholder="Goods supplied / Advance balance"></div>
+          <div class="sm:col-span-4"><button class="btn btn-g">Save Invoice</button> <span class="text-xs text-gray-400">Reminder schedule: Due-1, Due+1, +3, +7, +14 — auto WhatsApp with UPI link.</span></div>
+        </form>
+      </div>
+      <div class="flex gap-2 flex-wrap mb-3" id="invFilters">
+        <button class="btn btn-g" data-f="all" onclick="setFilter('all')">All</button>
+        <button class="btn btn-o" data-f="pending" onclick="setFilter('pending')">Pending</button>
+        <button class="btn btn-o" data-f="overdue" onclick="setFilter('overdue')">Overdue</button>
+        <button class="btn btn-o" data-f="partial" onclick="setFilter('partial')">Partial</button>
+        <button class="btn btn-o" data-f="paid" onclick="setFilter('paid')">Paid ✓</button>
+        <a class="btn btn-o ml-auto" href="/api/invoices/export.csv">⬇ Export CSV</a>
+      </div>
+      <div class="card overflow-x-auto"><div id="invList"></div></div>
+    </section>
+
+    <!-- CLIENTS -->
+    <section id="tab-clients" class="hidden">
+      <h2 class="text-xl font-bold mb-3">Clients</h2>
+      <div class="card p-4 mb-4">
+        <form id="cliForm" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3" onsubmit="createClient(event)">
+          <div><label class="lbl">Name / Firm *</label><input id="cName" class="inp" required placeholder="Kumar Distributors"></div>
+          <div><label class="lbl">WhatsApp number *</label><input id="cPhone" class="inp" required placeholder="9842711122"></div>
+          <div><label class="lbl">Type</label><select id="cType" class="inp"><option>Distributor</option><option>Wholesaler</option><option>Contractor</option><option>Agency</option><option>Retailer</option><option>Other</option></select></div>
+          <div><label class="lbl">Reminder language</label><select id="cLang" class="inp"><option value="en">English</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select></div>
+          <div><label class="lbl">City</label><input id="cCity" class="inp" placeholder="Coimbatore"></div>
+          <div><label class="lbl">Email</label><input id="cEmail" class="inp" placeholder="accounts@client.in"></div>
+          <div class="flex items-end"><button class="btn btn-g">Add Client</button></div>
+        </form>
+      </div>
+      <div class="card overflow-x-auto"><div id="cliList"></div></div>
+    </section>
+
+    <!-- REMINDERS -->
+    <section id="tab-rem" class="hidden">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <div><h2 class="text-xl font-bold">Reminder Log</h2><p class="text-sm text-gray-500">Day 1 gentle → Day 3 friendly → Day 7 firm → Day 14 final. System bolta hai, owner nahi.</p></div>
+        <button class="btn btn-w" onclick="runReminders(this)">▶ Send Due Reminders Now</button>
+      </div>
+      <div class="card overflow-x-auto"><div id="remList"></div></div>
+    </section>
+
+    <!-- REPORTS -->
+    <section id="tab-rep" class="hidden">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <h2 class="text-xl font-bold">Reports — Who paid, who didn't</h2>
+        <div class="flex gap-2"><a class="btn btn-o" href="/api/reports/export.csv">⬇ Client Report CSV</a><a class="btn btn-o" href="/api/invoices/export.csv">⬇ Invoices CSV</a></div>
+      </div>
+      <div id="repSummary" class="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-4"></div>
+      <div class="grid lg:grid-cols-2 gap-4">
+        <div class="card p-4"><h3 class="font-bold text-sm mb-2">✅ Who paid</h3><div id="whoPaid"></div></div>
+        <div class="card p-4"><h3 class="font-bold text-sm mb-2">🔴 Who hasn't paid (oldest first)</h3><div id="whoDidnt"></div></div>
+      </div>
+      <div class="card p-4 mt-4"><h3 class="font-bold text-sm mb-2">Client-wise outstanding</h3><div id="clientBal"></div></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-set" class="hidden">
+      <h2 class="text-xl font-bold mb-3">Settings</h2>
+      <div class="grid lg:grid-cols-2 gap-4">
+        <div class="card p-4">
+          <h3 class="font-bold text-sm mb-3">Business &amp; UPI</h3>
+          <div class="space-y-3">
+            <div><label class="lbl">Business name</label><input id="sBiz" class="inp"></div>
+            <div><label class="lbl">Owner name</label><input id="sOwner" class="inp"></div>
+            <div><label class="lbl">UPI ID (GPay/PhonePe/Paytm)</label><input id="sUpi" class="inp" placeholder="yourshop@okhdfcbank"></div>
+            <div><label class="lbl">UPI display name</label><input id="sUpiName" class="inp"></div>
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="sAuto" class="w-4 h-4"> Auto reminders (system checks every minute)</label>
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="sPre" class="w-4 h-4"> Pre-due reminder (1 day before due date)</label>
+            <button class="btn btn-g" onclick="saveSettings()">Save</button>
+          </div>
+        </div>
+        <div class="card p-4">
+          <h3 class="font-bold text-sm mb-1">WhatsApp sending mode</h3>
+          <p class="text-xs text-gray-500 mb-3">Demo mode simulates sends. <b>wa.me mode</b> works today with your own number — tap, WhatsApp opens, press Send. Twilio/Meta = fully automatic (setup in README).</p>
+          <select id="sWaMode" class="inp mb-3">
+            <option value="mock">🧪 Demo / Mock (simulated logs)</option>
+            <option value="wa_me">📲 wa.me — my own WhatsApp (free, works today)</option>
+            <option value="twilio">☁️ Twilio API (fully automatic)</option>
+            <option value="meta">☁️ Meta Cloud API (fully automatic)</option>
+          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="lbl">Twilio SID</label><input id="sTwSid" class="inp"></div>
+            <div><label class="lbl">Twilio token</label><input id="sTwTok" type="password" class="inp"></div>
+            <div><label class="lbl">Twilio WhatsApp from</label><input id="sTwFrom" class="inp" placeholder="whatsapp:+1415..."></div>
+            <div><label class="lbl">Meta phone ID</label><input id="sMetaId" class="inp"></div>
+            <div class="col-span-2"><label class="lbl">Meta access token</label><input id="sMetaTok" type="password" class="inp"></div>
+          </div>
+          <button class="btn btn-g mt-3" onclick="saveSettings()">Save WhatsApp Settings</button>
+        </div>
+      </div>
+
+      <h3 class="font-bold text-lg mt-8 mb-1">Pricing</h3>
+      <p class="text-sm text-gray-500 mb-4">One recovered invoice (₹50,000 stuck for 60 days) pays for 4 years of Vasuli. That's the sales pitch.</p>
+      <div class="grid sm:grid-cols-2 gap-4 max-w-2xl">
+        <div class="card p-5 border-2 !border-gray-200">
+          <div class="font-bold">Starter</div><div class="text-3xl font-extrabold mt-1">₹999<span class="text-sm font-normal text-gray-500">/month</span></div>
+          <ul class="text-sm text-gray-600 mt-3 space-y-1"><li>✓ Up to 100 invoices/month</li><li>✓ Auto WhatsApp Day 1·3·7·14</li><li>✓ UPI links + QR</li><li>✓ Who-paid report</li></ul>
+          <button class="btn btn-o w-full justify-center mt-4" onclick="toast('Starter: choose plan in Settings or contact us')">Start with Starter</button>
+        </div>
+        <div class="card p-5 border-2 !border-emerald-500 relative">
+          <span class="badge bg-emerald-600 text-white absolute -top-2 right-4">MOST MSMEs CHOOSE THIS</span>
+          <div class="font-bold">Pro</div><div class="text-3xl font-extrabold mt-1">₹1,499<span class="text-sm font-normal text-gray-500">/month</span></div>
+          <ul class="text-sm text-gray-600 mt-3 space-y-1"><li>✓ Unlimited invoices</li><li>✓ Everything in Starter</li><li>✓ Hindi + Tamil reminders</li><li>✓ Razorpay links &amp; payment webhook</li><li>✓ Aging report + CSV export</li></ul>
+          <button class="btn btn-g w-full justify-center mt-4" onclick="toast('Pro plan active on demo account ✅')">Start with Pro</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="text-center text-xs text-gray-400 py-6">Vasuli Assistant · Made for India's MSMEs · Bill bhej diya, paisa nahi aaya? System yaad dilayega.</footer>
+</div>
+
+<!-- Invoice modal -->
+<div id="invModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onclick="if(event.target===this)closeModal()">
+  <div class="card max-w-sm w-full p-5">
+    <div class="flex justify-between items-start"><h3 class="font-bold" id="mTitle"></h3><button onclick="closeModal()" class="text-gray-400 text-xl leading-none">✕</button></div>
+    <div id="mBody" class="mt-3 text-sm space-y-2"></div>
+    <div class="flex justify-center my-3"><div id="mQr" class="bg-white p-2 border rounded-lg"></div></div>
+    <p class="lbl text-center">Client scans with GPay / PhonePe / Paytm</p>
+  </div>
+</div>
+
+<div id="toast" class="bg-gray-900 text-white px-5 py-3 rounded-xl text-sm shadow-lg max-w-[92vw]"></div>
+
+<script>
+const rs = n => '₹' + Number(n||0).toLocaleString('en-IN');
+let mode = 'login', filter = 'all', charts = {}, currentUser = null;
+const api = async (path, opts={}) => {
+  const r = await fetch(path, {headers:{'Content-Type':'application/json'}, ...opts});
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error || ('HTTP '+r.status));
+  return d;
+};
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),3400); }
+function authMode(m){ mode=m;
+  document.getElementById('regFields').classList.toggle('hidden', m==='login');
+  document.getElementById('tabLogin').className = 'btn flex-1 justify-center ' + (m==='login'?'btn-g':'btn-o');
+  document.getElementById('tabReg').className = 'btn flex-1 justify-center ' + (m==='register'?'btn-g':'btn-o');
+}
+async function doAuth(){
+  const email=document.getElementById('aEmail').value.trim(), password=document.getElementById('aPass').value;
+  const err=document.getElementById('authErr'); err.classList.add('hidden');
+  try{
+    const body = mode==='login' ? {email,password}
+      : {email,password,business_name:document.getElementById('aBiz').value,owner_name:document.getElementById('aOwner').value,upi_id:document.getElementById('aUpi').value};
+    await api(mode==='login'?'/api/auth/login':'/api/auth/register',{method:'POST',body:JSON.stringify(body)});
+    enterApp();
+  }catch(e){ err.textContent=e.message; err.classList.remove('hidden'); }
+}
+async function demoLogin(){ document.getElementById('aEmail').value='demo@vasuli.in'; document.getElementById('aPass').value='demo123'; mode='login'; authMode('login'); doAuth(); }
+async function logout(){ await api('/api/auth/logout',{method:'POST',body:'{}'}); location.reload(); }
+
+function showTab(t){
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active', b.dataset.tab===t));
+  ['dash','inv','clients','rem','rep','set'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('hidden', x!==t));
+  if(t==='dash') loadDashboard(); if(t==='inv') loadInvoices(); if(t==='clients') loadClients();
+  if(t==='rem') loadReminders(); if(t==='rep') loadReports(); if(t==='set') loadSettings();
+}
+async function enterApp(){
+  currentUser = (await api('/api/auth/me')).user;
+  document.getElementById('authView').classList.add('hidden');
+  document.getElementById('appView').classList.remove('hidden');
+  document.getElementById('bizName').textContent = currentUser.business_name + (currentUser.owner_name? ' · '+currentUser.owner_name:'');
+  const mb=document.getElementById('modeBadge');
+  mb.textContent = 'WhatsApp: ' + currentUser.whatsapp_mode;
+  await loadClients(); showTab('dash');
+  const today=new Date().toISOString().slice(0,10);
+  document.getElementById('invDue').value=today; document.getElementById('invIssue').value=today;
+}
+
+// ---------- Dashboard ----------
+async function loadDashboard(){
+  const d = await api('/api/dashboard');
+  document.getElementById('kpiCards').innerHTML = [
+    ['🧾 Total Invoiced', rs(d.total_invoiced), 'text-gray-900'],
+    ['✅ Collected', rs(d.collected), 'text-emerald-600'],
+    ['🔴 Outstanding', rs(d.outstanding), d.overdue_amount? 'text-red-600':'text-amber-600'],
+    ['📈 Recovery', d.recovery_pct+'%', 'text-gray-900'],
+  ].map(([l,v,c])=>`<div class="card p-4"><div class="text-xs text-gray-500 font-semibold">${l}</div><div class="text-2xl font-extrabold ${c} mt-1">${v}</div><div class="text-xs text-gray-400 mt-1">${l.includes('Outstanding')? d.overdue_count+' overdue invoices · '+rs(d.overdue_amount)+' stuck': l.includes('Recovery')? d.pending_count+' invoices pending':'&nbsp;'}</div></div>`).join('');
+  const a=d.aging;
+  if(charts.aging) charts.aging.destroy();
+  charts.aging = new Chart(document.getElementById('agingChart'),{type:'bar',data:{labels:Object.keys(a),datasets:[{label:'₹ outstanding',data:Object.values(a),backgroundColor:['#fbbf24','#fb923c','#f87171','#dc2626']}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{ticks:{callback:v=>'₹'+(v/1000)+'k'}}}}});
+  if(charts.money) charts.money.destroy();
+  charts.money = new Chart(document.getElementById('moneyChart'),{type:'doughnut',data:{labels:['Collected','Outstanding'],datasets:[{data:[d.collected,d.outstanding],backgroundColor:['#059669','#f59e0b']}]},options:{maintainAspectRatio:false,plugins:{legend:{position:'bottom'}}}});
+  document.getElementById('topOverdue').innerHTML = d.top_overdue.length ? d.top_overdue.map(i=>`
+    <div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
+      <div><div class="font-semibold text-sm">${i.client_name} <span class="text-gray-400 font-normal">${i.invoice_no}</span></div>
+      <div class="text-xs text-red-500">${i.days_overdue} days overdue · due ${i.due_date}</div></div>
+      <div class="text-right"><div class="font-bold text-sm">${rs(i.amount_remaining)}</div>
+      <button class="text-xs text-emerald-600 font-bold" onclick="remindInvoice(${i.id},'${nextStage(i)}')">💬 Remind →</button></div>
+    </div>`).join('') : '<p class="text-sm text-gray-400">🎉 Nothing overdue. Sab paisa aa gaya!</p>';
+  const act = [
+    ...d.recent_payments.map(p=>`<div class="flex justify-between"><span>✅ <b>${p.client_name}</b> paid ${rs(p.amount)} <span class="text-gray-400">(${p.invoice_no})</span></span><span class="text-gray-400 text-xs">${(p.paid_at||'').slice(0,10)}</span></div>`),
+    ...d.recent_reminders.map(r=>`<div class="flex justify-between gap-2"><span>💬 Reminder <b>${r.client_name}</b> <span class="badge b-stage">${r.stage_label||r.stage}</span></span><span class="text-gray-400 text-xs whitespace-nowrap">${r.status}</span></div>`)
+  ];
+  document.getElementById('recentActivity').innerHTML = act.length? act.join('') : '<p class="text-gray-400">No activity yet. Add an invoice to get started.</p>';
+}
+function nextStage(i){ return i.days_overdue>=7?'firm': i.days_overdue>=3?'friendly':'gentle'; }
+
+// ---------- Invoices ----------
+function setFilter(f){ filter=f; document.querySelectorAll('#invFilters .btn').forEach(b=>{b.className='btn ml-auto btn-o'; if(b.dataset.f) b.className='btn '+(b.dataset.f===f?'btn-g':'btn-o');}); loadInvoices(); }
+async function loadInvoices(){
+  const [invRes, cli] = await Promise.all([api('/api/invoices?status='+filter), api('/api/clients')]);
+  const sel=document.getElementById('invClient');
+  const cur=sel.value;
+  sel.innerHTML = '<option value="">Select client…</option>' + cli.clients.map(c=>`<option value="${c.id}">${c.name} — ${c.city||''}</option>`).join('');
+  if(cur) sel.value=cur;
+  const list=invRes.invoices;
+  if(!list.length){ document.getElementById('invList').innerHTML='<p class="p-6 text-center text-gray-400">No invoices here. Add your first invoice above 👆</p>'; return; }
+  document.getElementById('invList').innerHTML = `<table class="w-full min-w-[720px]"><thead><tr><th>Invoice</th><th>Client</th><th>Amount</th><th>Due</th><th>Status</th><th>Actions</th></tr></thead><tbody>${
+    list.map(i=>`<tr>
+      <td><b>${i.invoice_no}</b>${i.razorpay_link?'<div class="text-[11px] text-gray-400">Razorpay link ✓</div>':''}</td>
+      <td>${i.client_name}<div class="text-xs text-gray-400">${i.client_phone}</div></td>
+      <td><b>${rs(i.amount)}</b>${i.amount_paid?`<div class="text-xs text-emerald-600">paid ${rs(i.amount_paid)}</div>`:''}${i.amount_remaining&&i.status==='partial'?`<div class="text-xs text-amber-600">left ${rs(i.amount_remaining)}</div>`:''}</td>
+      <td>${i.due_date}${i.days_overdue?`<div class="text-xs text-red-500 font-bold">${i.days_overdue}d overdue</div>`:''}</td>
+      <td><span class="badge b-${i.status}">${i.status.toUpperCase()}</span></td>
+      <td><div class="flex flex-wrap gap-1">
+        ${i.status!=='paid'?`
+        <button class="btn btn-w !px-2 !py-1 !text-[11px]" onclick="remindInvoice(${i.id},'${nextStage(i)}')">💬 WhatsApp</button>
+        ${i.upi_link?`<button class="btn btn-o !px-2 !py-1 !text-[11px]" onclick="copyUpi('${i.upi_link.replace(/'/g,"")}')">🔗 UPI</button>
+        <button class="btn btn-o !px-2 !py-1 !text-[11px]" onclick="openInvoice(${i.id})">QR</button>`:''}
+        <button class="btn btn-g !px-2 !py-1 !text-[11px]" onclick="markPaid(${i.id},${i.amount_remaining})">✓ Paid</button>`:''}
+      </div></td></tr>`).join('')
+  }</tbody></table>`;
+}
+async function createInvoice(e){
+  e.preventDefault();
+  try{
+    const body={client_id:document.getElementById('invClient').value,invoice_no:document.getElementById('invNo').value,
+      amount:document.getElementById('invAmt').value,due_date:document.getElementById('invDue').value,
+      issue_date:document.getElementById('invIssue').value,notes:document.getElementById('invNotes').value,razorpay_link:document.getElementById('invRzp').value};
+    const r=await api('/api/invoices',{method:'POST',body:JSON.stringify(body)});
+    e.target.reset();
+    const t=new Date().toISOString().slice(0,10); document.getElementById('invDue').value=t; document.getElementById('invIssue').value=t;
+    toast('Invoice '+r.invoice.invoice_no+' saved. UPI link ready 🔗'); setFilter('all');
+  }catch(err){ toast('⚠️ '+err.message); }
+}
+async function remindInvoice(id,stage){
+  try{
+    const r=await api(`/api/invoices/${id}/remind`,{method:'POST',body:JSON.stringify({stage})});
+    if(r.reminder.wa_me_link && r.reminder.channel==='wa_me'){ window.open(r.reminder.wa_me_link,'_blank'); toast('WhatsApp khul raha hai — Send dabaiye 📲'); }
+    else toast('💬 Reminder bhej diya: '+r.reminder.stage_label+' → '+r.reminder.client_name);
+    loadReminders();
+  }catch(e){ toast('⚠️ '+e.message); }
+}
+async function markPaid(id,remaining){
+  const amt=prompt('Kitna payment received? (full amount pre-filled)', remaining);
+  if(amt===null) return;
+  try{ await api(`/api/invoices/${id}/record-payment`,{method:'POST',body:JSON.stringify({amount:Number(amt),method:'manual'})});
+    toast('✅ Payment record ho gaya. Dhanyavaad wala kaam system ne kar diya!'); loadInvoices(); loadDashboard();
+  }catch(e){ toast('⚠️ '+e.message); }
+}
+function copyUpi(link){ navigator.clipboard.writeText(link).then(()=>toast('UPI link copy ho gaya 🔗')); }
+let allInvoices=[];
+async function openInvoice(id){
+  const r=await api('/api/invoices?status=all'); const i=r.invoices.find(x=>x.id===id); if(!i) return;
+  document.getElementById('mTitle').textContent=i.invoice_no+' · ₹'+i.amount_remaining.toLocaleString('en-IN');
+  document.getElementById('mBody').innerHTML=`
+    <div>Client: <b>${i.client_name}</b> (${i.client_phone})</div>
+    <div>Total: ${rs(i.amount)} · Paid: ${rs(i.amount_paid)} · <b>Due: ${rs(i.amount_remaining)}</b></div>
+    <div>Due date: ${i.due_date} · Status: <span class="badge b-${i.status}">${i.status.toUpperCase()}</span></div>
+    ${i.upi_link?`<div class="break-all text-xs bg-gray-50 p-2 rounded"><a class="text-emerald-700 underline" href="${i.upi_link}">${i.upi_link}</a></div>`:'<div class="text-amber-600">⚠️ UPI ID set nahi hai — Settings me apna UPI ID daliye.</div>'}`;
+  const qr=document.getElementById('mQr'); qr.innerHTML='';
+  if(i.upi_link && window.QRCode) new QRCode(qr,{text:i.upi_link,width:160,height:160});
+  document.getElementById('invModal').classList.remove('hidden');
+}
+function closeModal(){ document.getElementById('invModal').classList.add('hidden'); }
+
+// ---------- Clients ----------
+async function loadClients(){
+  const r=await api('/api/clients');
+  const sel=document.getElementById('invClient');
+  if(sel) sel.innerHTML='<option value="">Select client…</option>'+r.clients.map(c=>`<option value="${c.id}">${c.name} — ${c.city||''}</option>`).join('');
+  document.getElementById('cliList').innerHTML = r.clients.length? `<table class="w-full min-w-[640px]"><thead><tr><th>Client</th><th>Type</th><th>WhatsApp</th><th>Invoiced</th><th>Collected</th><th>Outstanding</th><th></th></tr></thead><tbody>${
+    r.clients.map(c=>`<tr><td><b>${c.name}</b><div class="text-xs text-gray-400">${c.city||''} · ${c.lang==='ta'?'Tamil':c.lang==='hi'?'Hindi':'English'} reminder</div></td>
+    <td>${c.business_type}</td><td>${c.phone}</td><td>${rs(c.total_invoiced)}</td><td class="text-emerald-600">${rs(c.collected)}</td>
+    <td><b class="${c.outstanding?'text-red-600':''}">${rs(c.outstanding)}</b></td>
+    <td><button class="text-red-500 text-xs font-bold" onclick="deleteClient(${c.id})">Delete</button></td></tr>`).join('')
+  }</tbody></table>` : '<p class="p-6 text-center text-gray-400">No clients yet. Add your first distributor / agency / contractor above.</p>';
+}
+async function createClient(e){
+  e.preventDefault();
+  try{
+    await api('/api/clients',{method:'POST',body:JSON.stringify({name:document.getElementById('cName').value,phone:document.getElementById('cPhone').value,
+      business_type:document.getElementById('cType').value,city:document.getElementById('cCity').value,email:document.getElementById('cEmail').value,lang:document.getElementById('cLang').value})});
+    e.target.reset(); toast('Client add ho gaya 🤝'); loadClients();
+  }catch(err){ toast('⚠️ '+err.message); }
+}
+async function deleteClient(id){ if(!confirm('Delete this client?'))return;
+  try{ await api('/api/clients/'+id,{method:'DELETE'}); loadClients(); }catch(e){ toast('⚠️ '+e.message); } }
+
+// ---------- Reminders ----------
+async function loadReminders(){
+  const el=document.getElementById('remList'); if(!el) return;
+  const r=await api('/api/reminders');
+  el.innerHTML = r.reminders.length? `<table class="w-full min-w-[700px]"><thead><tr><th>When</th><th>Client</th><th>Stage</th><th>Channel</th><th>Status</th><th>Message preview</th></tr></thead><tbody>${
+    r.reminders.map(x=>`<tr><td class="whitespace-nowrap">${(x.sent_at||'').replace('T',' ').slice(0,16)}</td>
+    <td><b>${x.client_name}</b><div class="text-xs text-gray-400">${x.invoice_no} · ${x.phone}</div></td>
+    <td><span class="badge b-stage">${x.stage_label||x.stage}</span></td><td>${x.channel}</td>
+    <td><span class="badge ${x.status==='failed'?'b-overdue':x.status==='sent'?'b-paid':'b-partial'}">${x.status}</span>
+    ${x.wa_me_link?`<div><a class="text-emerald-600 text-xs font-bold" target="_blank" href="${x.wa_me_link}">Open WhatsApp ↗</a></div>`:''}
+    ${x.error?`<div class="text-xs text-red-500">${x.error}</div>`:''}</td>
+    <td class="text-xs text-gray-500 max-w-[260px]"><div class="line-clamp-3" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${x.message}</div></td></tr>`).join('')
+  }</tbody></table>` : '<p class="p-6 text-center text-gray-400">No reminders yet. Dashboard par "Run Today\'s Reminders" dabaiye.</p>';
+}
+async function runReminders(btn){
+  const old=btn.textContent; btn.textContent='Sending…'; btn.disabled=true;
+  try{
+    const r=await api('/api/reminders/run',{method:'POST',body:'{}'});
+    toast(r.count? ('💬 '+r.count+' reminder(s) bhej diye! Log dekho Reminders tab me.') : '✅ Koi reminder due nahi aaj. Everything on track.');
+    loadDashboard(); loadReminders();
+  }catch(e){ toast('⚠️ '+e.message); }
+  btn.textContent=old; btn.disabled=false;
+}
+
+// ---------- Reports ----------
+async function loadReports(){
+  const r=await api('/api/reports');
+  document.getElementById('repSummary').innerHTML=[
+    ['Collected this month',rs(r.collected_this_month)],['Total collected',rs(r.total_collected)],['Total outstanding',rs(r.total_outstanding)]
+  ].map(([l,v])=>`<div class="card p-4"><div class="text-xs text-gray-500 font-semibold">${l}</div><div class="text-xl font-extrabold mt-1">${v}</div></div>`).join('');
+  document.getElementById('whoPaid').innerHTML = r.who_paid.length? r.who_paid.map(i=>`<div class="flex justify-between py-2 border-b border-gray-100 text-sm"><span>✅ <b>${i.client_name}</b> <span class="text-gray-400">${i.invoice_no}</span></span><b class="text-emerald-600">${rs(i.amount_paid)}</b></div>`).join('') : '<p class="text-sm text-gray-400 py-3">Abhi tak koi full payment nahi.</p>';
+  document.getElementById('whoDidnt').innerHTML = r.who_didnt_pay.length? r.who_didnt_pay.map(i=>`<div class="flex justify-between py-2 border-b border-gray-100 text-sm"><span>🔴 <b>${i.client_name}</b> <span class="text-gray-400">${i.invoice_no}</span><div class="text-xs text-red-500">${i.days_overdue? i.days_overdue+' days overdue':'due '+i.due_date} · ${i.status}</div></span><b>${rs(i.amount_remaining)}</b></div>`).join('') : '<p class="text-sm text-gray-400 py-3">🎉 Sabne pay kar diya!</p>';
+  document.getElementById('clientBal').innerHTML=`<table class="w-full min-w-[560px]"><thead><tr><th>Client</th><th>City</th><th>Invoiced</th><th>Collected</th><th>Outstanding</th><th>Overdue</th></tr></thead><tbody>${
+    r.client_balances.map(c=>`<tr><td><b>${c.name}</b><div class="text-xs text-gray-400">${c.phone}</div></td><td>${c.city}</td><td>${rs(c.total)}</td><td class="text-emerald-600">${rs(c.collected)}</td><td><b class="${c.outstanding?'text-red-600':''}">${rs(c.outstanding)}</b></td><td>${c.overdue_count}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+// ---------- Settings ----------
+async function loadSettings(){
+  const r=await api('/api/settings'); const s=r.settings;
+  document.getElementById('sBiz').value=s.business_name||''; document.getElementById('sOwner').value=s.owner_name||'';
+  document.getElementById('sUpi').value=s.upi_id||''; document.getElementById('sUpiName').value=s.upi_name||'';
+  document.getElementById('sAuto').checked=!!s.auto_reminders; document.getElementById('sPre').checked=!!s.pre_due_reminder;
+  document.getElementById('sWaMode').value=s.whatsapp_mode||'mock';
+  document.getElementById('sTwSid').value=s.twilio_sid||''; document.getElementById('sTwFrom').value=s.twilio_from||'';
+  document.getElementById('sMetaId').value=s.meta_phone_id||'';
+}
+async function saveSettings(){
+  const body={business_name:document.getElementById('sBiz').value,owner_name:document.getElementById('sOwner').value,
+    upi_id:document.getElementById('sUpi').value,upi_name:document.getElementById('sUpiName').value,
+    auto_reminders:document.getElementById('sAuto').checked?1:0,pre_due_reminder:document.getElementById('sPre').checked?1:0,
+    whatsapp_mode:document.getElementById('sWaMode').value,
+    twilio_sid:document.getElementById('sTwSid').value,twilio_from:document.getElementById('sTwFrom').value,meta_phone_id:document.getElementById('sMetaId').value};
+  const tw=document.getElementById('sTwTok').value, mt=document.getElementById('sMetaTok').value;
+  if(tw) body.twilio_token=tw; if(mt) body.meta_token=mt;
+  await api('/api/settings',{method:'POST',body:JSON.stringify(body)});
+  toast('Settings save ho gaye ✅'); enterApp();
+}
+
+// boot: already logged in?
+api('/api/auth/me').then(()=>enterApp()).catch(()=>{});
+</script>
+</body>
+</html>

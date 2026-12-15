@@ -433,6 +433,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/clients/import":
+            # This route receives the CSV file directly, not a JSON object.
+            self.close_connection = True
+            u = self.require_user()
+            if u:
+                return self.import_clients(u["id"])
+            return
         body = self.read_body()
         if path == "/api/auth/register":
             return self.auth_register(body)
@@ -567,6 +574,59 @@ class Handler(BaseHTTPRequestHandler):
                      (inv["user_id"], inv["id"], amt, "upi_webhook", b.get("txn_ref", ""), "Via payment webhook"))
         conn.commit(); conn.close()
         return self.send_json({"ok": True, "invoice_no": inv_no, "amount_paid": new_paid})
+
+    def import_clients(self, uid):
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            return self.send_json({"error": "Invalid CSV upload size."}, 400)
+        if not 0 < size <= 2 * 1024 * 1024:
+            return self.send_json({"error": "Choose a non-empty CSV file up to 2 MB."}, 400)
+        try:
+            text = self.rfile.read(size).decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return self.send_json({"error": "Save the spreadsheet as CSV UTF-8."}, 400)
+
+        reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+        aliases = {"whatsapp number": "phone", "whatsapp": "phone", "language": "lang"}
+        pending, skipped = [], []
+        conn = db()
+        try:
+            header = [s.strip().lower() for s in next(reader, [])]
+            header = [aliases.get(s, s) for s in header]
+            if not {"name", "phone", "lang"} <= set(header) or len(set(header)) != len(header):
+                return self.send_json({"error": "Use unique headers: name, phone, city (optional), lang."}, 400)
+            # Keep the duplicate check and bulk insert in the same transaction.
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                phones = {r["phone"] for r in conn.execute("SELECT phone FROM clients WHERE user_id=?", (uid,))}
+                for row in reader:
+                    if not any(s.strip() for s in row):
+                        continue
+                    fields = dict(zip(header, (s.strip() for s in row)))
+                    name, phone = fields.get("name", ""), fields.get("phone", "")
+                    lang = fields.get("lang", "").lower()
+                    if len(row) != len(header):
+                        reason = "Column count differs from the header"
+                    elif not name:
+                        reason = "Name required"
+                    elif not (len(phone) == 10 and phone.isascii() and phone.isdigit()):
+                        reason = "WhatsApp number must have 10 digits"
+                    elif lang not in ("en", "hi", "ta"):
+                        reason = "Language must be en, hi or ta"
+                    elif phone in phones:
+                        reason = "Duplicate WhatsApp number"
+                    else:
+                        phones.add(phone)
+                        pending.append((uid, name, phone, fields.get("city", ""), lang))
+                        continue
+                    skipped.append({"row": reader.line_num, "reason": reason})
+                conn.executemany("INSERT INTO clients (user_id,name,phone,city,lang) VALUES (?,?,?,?,?)", pending)
+        except csv.Error:
+            return self.send_json({"error": f"Invalid CSV near line {reader.line_num}. No clients imported."}, 400)
+        finally:
+            conn.close()
+        return self.send_json({"imported": len(pending), "skipped": skipped})
 
     def create_client(self, uid, b):
         if not (b.get("name") or "").strip():

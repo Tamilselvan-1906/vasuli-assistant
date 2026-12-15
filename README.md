@@ -39,6 +39,26 @@ Open http://127.0.0.1:5000 → click **View Demo** (`demo@vasuli.in` / `demo123`
 | 4. Payment | Client taps UPI link → pays → you tap **✓ Paid** (or Razorpay webhook auto-marks it, see below). |
 | 5. Report | Dashboard KPIs + aging buckets (0–7 / 8–30 / 31–60 / 60+ days), **Who paid / Who didn't**, client-wise outstanding, CSV export. |
 
+## Import clients from a spreadsheet
+
+Save the sheet as a comma-separated **CSV UTF-8** file (up to 2 MB), then open
+**Clients**, select the file and choose **Import CSV**. This example uses fictional data.
+
+```csv
+name,phone,city,lang
+"Demo, North",0000000001,Delhi,hi
+Demo South,0000000002,Chennai,ta
+```
+
+Columns can appear in any order. Use a non-empty name, a ten-digit WhatsApp
+number without a country code and a language code (`en`, `hi` or `ta`). City is
+optional. The headings `WhatsApp number` and `Language` also work. Format phone
+numbers as text in your spreadsheet to preserve leading zeros.
+
+The result shows the imported count and a reason for each skipped row. The first
+valid row for a phone number wins. Numbers already in your account are skipped.
+If the CSV cannot be parsed, no clients are added.
+
 ## WhatsApp modes (Settings → WhatsApp)
 
 1. **Demo/Mock** (default) — simulated sends, full log. For sales demos.

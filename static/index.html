@@ -145,6 +145,20 @@
           <div class="flex items-end"><button class="btn btn-g">Add Client</button></div>
         </form>
       </div>
+      <form class="card p-4 mb-4" onsubmit="importClients(event)">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="font-bold" for="clientCsv">Import clients from CSV</label>
+          <span class="text-xs text-gray-500">UTF-8 · 2 MB max</span>
+        </div>
+        <p id="csvHelp" class="text-sm text-gray-600 my-2">Use headers <code>name,phone,city,lang</code>.
+          City is optional. Use 10 digits for WhatsApp and en, hi or ta for language.
+          Existing numbers are skipped.</p>
+        <div class="flex flex-wrap items-center gap-3">
+          <input id="clientCsv" class="text-sm max-w-full" type="file" accept=".csv,text/csv" aria-describedby="csvHelp" required>
+          <button class="btn btn-g" type="submit">Import CSV</button>
+        </div>
+        <div id="importResult" class="text-sm whitespace-pre-line max-h-40 overflow-auto mt-2 empty:hidden" role="status"></div>
+      </form>
       <div class="card overflow-x-auto"><div id="cliList"></div></div>
     </section>
 
@@ -242,6 +256,8 @@
 <script>
 const rs = n => '₹' + Number(n||0).toLocaleString('en-IN');
 let mode = 'login', filter = 'all', charts = {}, currentUser = null;
+// Client names and cities from spreadsheets must stay text in HTML templates.
+const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const api = async (path, opts={}) => {
   const r = await fetch(path, {headers:{'Content-Type':'application/json'}, ...opts});
   const d = await r.json().catch(()=>({}));
@@ -301,14 +317,14 @@ async function loadDashboard(){
   charts.money = new Chart(document.getElementById('moneyChart'),{type:'doughnut',data:{labels:['Collected','Outstanding'],datasets:[{data:[d.collected,d.outstanding],backgroundColor:['#059669','#f59e0b']}]},options:{maintainAspectRatio:false,plugins:{legend:{position:'bottom'}}}});
   document.getElementById('topOverdue').innerHTML = d.top_overdue.length ? d.top_overdue.map(i=>`
     <div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
-      <div><div class="font-semibold text-sm">${i.client_name} <span class="text-gray-400 font-normal">${i.invoice_no}</span></div>
+      <div><div class="font-semibold text-sm">${esc(i.client_name)} <span class="text-gray-400 font-normal">${i.invoice_no}</span></div>
       <div class="text-xs text-red-500">${i.days_overdue} days overdue · due ${i.due_date}</div></div>
       <div class="text-right"><div class="font-bold text-sm">${rs(i.amount_remaining)}</div>
       <button class="text-xs text-emerald-600 font-bold" onclick="remindInvoice(${i.id},'${nextStage(i)}')">💬 Remind →</button></div>
     </div>`).join('') : '<p class="text-sm text-gray-400">🎉 Nothing overdue. Sab paisa aa gaya!</p>';
   const act = [
-    ...d.recent_payments.map(p=>`<div class="flex justify-between"><span>✅ <b>${p.client_name}</b> paid ${rs(p.amount)} <span class="text-gray-400">(${p.invoice_no})</span></span><span class="text-gray-400 text-xs">${(p.paid_at||'').slice(0,10)}</span></div>`),
-    ...d.recent_reminders.map(r=>`<div class="flex justify-between gap-2"><span>💬 Reminder <b>${r.client_name}</b> <span class="badge b-stage">${r.stage_label||r.stage}</span></span><span class="text-gray-400 text-xs whitespace-nowrap">${r.status}</span></div>`)
+    ...d.recent_payments.map(p=>`<div class="flex justify-between"><span>✅ <b>${esc(p.client_name)}</b> paid ${rs(p.amount)} <span class="text-gray-400">(${p.invoice_no})</span></span><span class="text-gray-400 text-xs">${(p.paid_at||'').slice(0,10)}</span></div>`),
+    ...d.recent_reminders.map(r=>`<div class="flex justify-between gap-2"><span>💬 Reminder <b>${esc(r.client_name)}</b> <span class="badge b-stage">${r.stage_label||r.stage}</span></span><span class="text-gray-400 text-xs whitespace-nowrap">${r.status}</span></div>`)
   ];
   document.getElementById('recentActivity').innerHTML = act.length? act.join('') : '<p class="text-gray-400">No activity yet. Add an invoice to get started.</p>';
 }
@@ -320,14 +336,14 @@ async function loadInvoices(){
   const [invRes, cli] = await Promise.all([api('/api/invoices?status='+filter), api('/api/clients')]);
   const sel=document.getElementById('invClient');
   const cur=sel.value;
-  sel.innerHTML = '<option value="">Select client…</option>' + cli.clients.map(c=>`<option value="${c.id}">${c.name} — ${c.city||''}</option>`).join('');
+  sel.innerHTML = '<option value="">Select client…</option>' + cli.clients.map(c=>`<option value="${c.id}">${esc(c.name)} — ${esc(c.city)}</option>`).join('');
   if(cur) sel.value=cur;
   const list=invRes.invoices;
   if(!list.length){ document.getElementById('invList').innerHTML='<p class="p-6 text-center text-gray-400">No invoices here. Add your first invoice above 👆</p>'; return; }
   document.getElementById('invList').innerHTML = `<table class="w-full min-w-[720px]"><thead><tr><th>Invoice</th><th>Client</th><th>Amount</th><th>Due</th><th>Status</th><th>Actions</th></tr></thead><tbody>${
     list.map(i=>`<tr>
       <td><b>${i.invoice_no}</b>${i.razorpay_link?'<div class="text-[11px] text-gray-400">Razorpay link ✓</div>':''}</td>
-      <td>${i.client_name}<div class="text-xs text-gray-400">${i.client_phone}</div></td>
+      <td>${esc(i.client_name)}<div class="text-xs text-gray-400">${i.client_phone}</div></td>
       <td><b>${rs(i.amount)}</b>${i.amount_paid?`<div class="text-xs text-emerald-600">paid ${rs(i.amount_paid)}</div>`:''}${i.amount_remaining&&i.status==='partial'?`<div class="text-xs text-amber-600">left ${rs(i.amount_remaining)}</div>`:''}</td>
       <td>${i.due_date}${i.days_overdue?`<div class="text-xs text-red-500 font-bold">${i.days_overdue}d overdue</div>`:''}</td>
       <td><span class="badge b-${i.status}">${i.status.toUpperCase()}</span></td>
@@ -373,7 +389,7 @@ async function openInvoice(id){
   const r=await api('/api/invoices?status=all'); const i=r.invoices.find(x=>x.id===id); if(!i) return;
   document.getElementById('mTitle').textContent=i.invoice_no+' · ₹'+i.amount_remaining.toLocaleString('en-IN');
   document.getElementById('mBody').innerHTML=`
-    <div>Client: <b>${i.client_name}</b> (${i.client_phone})</div>
+    <div>Client: <b>${esc(i.client_name)}</b> (${i.client_phone})</div>
     <div>Total: ${rs(i.amount)} · Paid: ${rs(i.amount_paid)} · <b>Due: ${rs(i.amount_remaining)}</b></div>
     <div>Due date: ${i.due_date} · Status: <span class="badge b-${i.status}">${i.status.toUpperCase()}</span></div>
     ${i.upi_link?`<div class="break-all text-xs bg-gray-50 p-2 rounded"><a class="text-emerald-700 underline" href="${i.upi_link}">${i.upi_link}</a></div>`:'<div class="text-amber-600">⚠️ UPI ID set nahi hai — Settings me apna UPI ID daliye.</div>'}`;
@@ -384,12 +400,37 @@ async function openInvoice(id){
 function closeModal(){ document.getElementById('invModal').classList.add('hidden'); }
 
 // ---------- Clients ----------
+async function importClients(e){
+  e.preventDefault();
+  const form = e.target, button = form.querySelector('button');
+  const file = document.getElementById('clientCsv').files[0];
+  const result = document.getElementById('importResult');
+  if (!file || !file.size || file.size > 2 * 1024 * 1024) {
+    result.textContent = 'Choose a non-empty CSV file up to 2 MB.';
+    return;
+  }
+  button.disabled = true;
+  result.textContent = 'Importing…';
+  try {
+    const data = await api('/api/clients/import', {method:'POST', headers:{'Content-Type':'text/csv'}, body:file});
+    result.textContent = [`Imported ${data.imported} · Skipped ${data.skipped.length}`,
+      ...data.skipped.map(item => `Row ${item.row}: ${item.reason}`)].join('\n');
+    form.reset();
+    if (data.imported) await loadClients().catch(() => {
+      result.textContent += '\nReload the page to refresh your client list.';
+    });
+  } catch (err) {
+    result.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
 async function loadClients(){
   const r=await api('/api/clients');
   const sel=document.getElementById('invClient');
-  if(sel) sel.innerHTML='<option value="">Select client…</option>'+r.clients.map(c=>`<option value="${c.id}">${c.name} — ${c.city||''}</option>`).join('');
+  if(sel) sel.innerHTML='<option value="">Select client…</option>'+r.clients.map(c=>`<option value="${c.id}">${esc(c.name)} — ${esc(c.city)}</option>`).join('');
   document.getElementById('cliList').innerHTML = r.clients.length? `<table class="w-full min-w-[640px]"><thead><tr><th>Client</th><th>Type</th><th>WhatsApp</th><th>Invoiced</th><th>Collected</th><th>Outstanding</th><th></th></tr></thead><tbody>${
-    r.clients.map(c=>`<tr><td><b>${c.name}</b><div class="text-xs text-gray-400">${c.city||''} · ${c.lang==='ta'?'Tamil':c.lang==='hi'?'Hindi':'English'} reminder</div></td>
+    r.clients.map(c=>`<tr><td><b>${esc(c.name)}</b><div class="text-xs text-gray-400">${esc(c.city)} · ${c.lang==='ta'?'Tamil':c.lang==='hi'?'Hindi':'English'} reminder</div></td>
     <td>${c.business_type}</td><td>${c.phone}</td><td>${rs(c.total_invoiced)}</td><td class="text-emerald-600">${rs(c.collected)}</td>
     <td><b class="${c.outstanding?'text-red-600':''}">${rs(c.outstanding)}</b></td>
     <td><button class="text-red-500 text-xs font-bold" onclick="deleteClient(${c.id})">Delete</button></td></tr>`).join('')
@@ -412,12 +453,12 @@ async function loadReminders(){
   const r=await api('/api/reminders');
   el.innerHTML = r.reminders.length? `<table class="w-full min-w-[700px]"><thead><tr><th>When</th><th>Client</th><th>Stage</th><th>Channel</th><th>Status</th><th>Message preview</th></tr></thead><tbody>${
     r.reminders.map(x=>`<tr><td class="whitespace-nowrap">${(x.sent_at||'').replace('T',' ').slice(0,16)}</td>
-    <td><b>${x.client_name}</b><div class="text-xs text-gray-400">${x.invoice_no} · ${x.phone}</div></td>
+    <td><b>${esc(x.client_name)}</b><div class="text-xs text-gray-400">${x.invoice_no} · ${x.phone}</div></td>
     <td><span class="badge b-stage">${x.stage_label||x.stage}</span></td><td>${x.channel}</td>
     <td><span class="badge ${x.status==='failed'?'b-overdue':x.status==='sent'?'b-paid':'b-partial'}">${x.status}</span>
     ${x.wa_me_link?`<div><a class="text-emerald-600 text-xs font-bold" target="_blank" href="${x.wa_me_link}">Open WhatsApp ↗</a></div>`:''}
     ${x.error?`<div class="text-xs text-red-500">${x.error}</div>`:''}</td>
-    <td class="text-xs text-gray-500 max-w-[260px]"><div class="line-clamp-3" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${x.message}</div></td></tr>`).join('')
+    <td class="text-xs text-gray-500 max-w-[260px]"><div class="line-clamp-3" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${esc(x.message)}</div></td></tr>`).join('')
   }</tbody></table>` : '<p class="p-6 text-center text-gray-400">No reminders yet. Dashboard par "Run Today\'s Reminders" dabaiye.</p>';
 }
 async function runReminders(btn){
@@ -436,10 +477,10 @@ async function loadReports(){
   document.getElementById('repSummary').innerHTML=[
     ['Collected this month',rs(r.collected_this_month)],['Total collected',rs(r.total_collected)],['Total outstanding',rs(r.total_outstanding)]
   ].map(([l,v])=>`<div class="card p-4"><div class="text-xs text-gray-500 font-semibold">${l}</div><div class="text-xl font-extrabold mt-1">${v}</div></div>`).join('');
-  document.getElementById('whoPaid').innerHTML = r.who_paid.length? r.who_paid.map(i=>`<div class="flex justify-between py-2 border-b border-gray-100 text-sm"><span>✅ <b>${i.client_name}</b> <span class="text-gray-400">${i.invoice_no}</span></span><b class="text-emerald-600">${rs(i.amount_paid)}</b></div>`).join('') : '<p class="text-sm text-gray-400 py-3">Abhi tak koi full payment nahi.</p>';
-  document.getElementById('whoDidnt').innerHTML = r.who_didnt_pay.length? r.who_didnt_pay.map(i=>`<div class="flex justify-between py-2 border-b border-gray-100 text-sm"><span>🔴 <b>${i.client_name}</b> <span class="text-gray-400">${i.invoice_no}</span><div class="text-xs text-red-500">${i.days_overdue? i.days_overdue+' days overdue':'due '+i.due_date} · ${i.status}</div></span><b>${rs(i.amount_remaining)}</b></div>`).join('') : '<p class="text-sm text-gray-400 py-3">🎉 Sabne pay kar diya!</p>';
+  document.getElementById('whoPaid').innerHTML = r.who_paid.length? r.who_paid.map(i=>`<div class="flex justify-between py-2 border-b border-gray-100 text-sm"><span>✅ <b>${esc(i.client_name)}</b> <span class="text-gray-400">${i.invoice_no}</span></span><b class="text-emerald-600">${rs(i.amount_paid)}</b></div>`).join('') : '<p class="text-sm text-gray-400 py-3">Abhi tak koi full payment nahi.</p>';
+  document.getElementById('whoDidnt').innerHTML = r.who_didnt_pay.length? r.who_didnt_pay.map(i=>`<div class="flex justify-between py-2 border-b border-gray-100 text-sm"><span>🔴 <b>${esc(i.client_name)}</b> <span class="text-gray-400">${i.invoice_no}</span><div class="text-xs text-red-500">${i.days_overdue? i.days_overdue+' days overdue':'due '+i.due_date} · ${i.status}</div></span><b>${rs(i.amount_remaining)}</b></div>`).join('') : '<p class="text-sm text-gray-400 py-3">🎉 Sabne pay kar diya!</p>';
   document.getElementById('clientBal').innerHTML=`<table class="w-full min-w-[560px]"><thead><tr><th>Client</th><th>City</th><th>Invoiced</th><th>Collected</th><th>Outstanding</th><th>Overdue</th></tr></thead><tbody>${
-    r.client_balances.map(c=>`<tr><td><b>${c.name}</b><div class="text-xs text-gray-400">${c.phone}</div></td><td>${c.city}</td><td>${rs(c.total)}</td><td class="text-emerald-600">${rs(c.collected)}</td><td><b class="${c.outstanding?'text-red-600':''}">${rs(c.outstanding)}</b></td><td>${c.overdue_count}</td></tr>`).join('')
+    r.client_balances.map(c=>`<tr><td><b>${esc(c.name)}</b><div class="text-xs text-gray-400">${c.phone}</div></td><td>${esc(c.city)}</td><td>${rs(c.total)}</td><td class="text-emerald-600">${rs(c.collected)}</td><td><b class="${c.outstanding?'text-red-600':''}">${rs(c.outstanding)}</b></td><td>${c.overdue_count}</td></tr>`).join('')
   }</tbody></table>`;
 }
 
